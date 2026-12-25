@@ -1,0 +1,5 @@
+[console_scripts]
+flute-coach = flute_coach.app:main
+
+[gui_scripts]
+flute-coach-gui = flute_coach.app:main
