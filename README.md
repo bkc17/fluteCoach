@@ -149,5 +149,3 @@ pyinstaller --windowed --name FluteCoach main.py
 ```
 
 Run it once on each operating system you want to support.
-# fluteCoach
-# fluteCoach
