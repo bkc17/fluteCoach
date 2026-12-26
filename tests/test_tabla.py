@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 
 from flute_coach.tabla.player import TablaPlayer
-from flute_coach.tabla.synth import TAALS, BolBank, fold_tonic, render_cycle
+from flute_coach.tabla.synth import DAYAN_HZ, TAALS, BolBank, dayan_target, render_cycle
 
 SR = 44100
 
@@ -22,13 +22,12 @@ def run(player, seconds, block=512):
 
 
 class TestSynth(unittest.TestCase):
-    def test_fold_tonic(self):
-        for hz in (60, 110, 220, 261.6, 523.25, 880, 1760):
-            f = fold_tonic(hz)
-            self.assertGreaterEqual(f, 110)
-            self.assertLessEqual(f, 220)
-            if hz >= 110:
-                self.assertAlmostEqual(np.log2(hz / f) % 1, 0, places=6)
+    def test_dayan_target_keeps_the_note_and_stays_near_the_drum(self):
+        for hz in (60, 110, 233, 261.6, 466.16, 523.25, 880, 1760):
+            f = dayan_target(hz)
+            self.assertLessEqual(f, DAYAN_HZ * 2 ** 0.5 + 1e-6)
+            self.assertGreaterEqual(f, DAYAN_HZ / 2 ** 0.5 - 1e-6)
+            self.assertAlmostEqual(abs(np.log2(hz / f) - round(np.log2(hz / f))), 0, places=6)
 
     def test_all_bols_finite_and_bounded(self):
         bank = BolBank(SR, 523.25)

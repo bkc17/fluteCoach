@@ -1,0 +1,9 @@
+Tabla strokes recorded by freesound.org user dio_333, released under Creative
+Commons 0 (public domain): http://creativecommons.org/publicdomain/zero/1.0/
+Taken from the sample library of Sonic Pi (etc/samples), commit 68a38d0:
+https://github.com/sonic-pi-net/sonic-pi
+Changes made here: converted to mono WAV, rumble removed, trimmed and faded.
+
+na.wav  = tabla_na      tin.wav = tabla_na_o   tas.wav = tabla_tas3
+tun.wav = tabla_tun1    te.wav  = tabla_te_ne  re.wav  = tabla_te1
+ge.wav  = tabla_ghe3    ke.wav  = tabla_ke1

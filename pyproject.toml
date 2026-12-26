@@ -20,5 +20,8 @@ flute-coach = "flute_coach.app:main"
 [project.gui-scripts]
 flute-coach-gui = "flute_coach.app:main"
 
+[tool.setuptools.package-data]
+flute_coach = ["tabla/samples/*"]
+
 [tool.setuptools.packages.find]
 include = ["flute_coach*"]

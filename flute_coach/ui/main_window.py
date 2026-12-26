@@ -8,7 +8,7 @@ from typing import List, Optional
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
-                               QSizePolicy, QSlider, QSpinBox, QVBoxLayout, QWidget)
+                               QSizePolicy, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
 from ..audio.devices import AudioError
 from ..audio.engine import AudioInput
@@ -26,6 +26,7 @@ from .cards import labelled, make_card
 from .fingering_widget import FingeringWidget
 from .lanes import lane_position, pretty_swara, split_octave
 from .settings_dialog import SettingsDialog
+from .taal_ring import TaalRingWidget
 from .widgets import HighwayWidget, HwItem, LaneInfo, TunerWidget
 
 FMIN, FMAX = 120.0, 2300.0
@@ -125,7 +126,7 @@ class MainWindow(QMainWindow):
         self.tabla_pill = QLabel()
         for pill in (self.mic_pill, self.tabla_pill):
             pill.setFixedHeight(BAR_H)
-            pill.setFixedWidth(130)
+            pill.setFixedWidth(150)
             pill.setAlignment(Qt.AlignCenter)
             bar.addWidget(pill, 0, Qt.AlignBottom)
 
@@ -146,7 +147,24 @@ class MainWindow(QMainWindow):
         left.setSpacing(14)
         self.highway = HighwayWidget()
         self.highway.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        left.addWidget(self.highway, 1)
+        self.ring = TaalRingWidget()
+        self.ring.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        views = QHBoxLayout()
+        self.view_btns = []
+        self.stack = QStackedWidget()
+        for i, (title, widget) in enumerate((("Note highway", self.highway), ("Tala circle", self.ring))):
+            self.stack.addWidget(widget)
+            btn = QPushButton(title)
+            btn.setCheckable(True)
+            btn.setAutoExclusive(False)
+            btn.setFixedSize(150, BAR_H)
+            btn.setChecked(i == 0)
+            btn.clicked.connect(lambda _=False, n=i: self._show_view(n))
+            self.view_btns.append(btn)
+            views.addWidget(btn)
+        views.addStretch(1)
+        left.addLayout(views)
+        left.addWidget(self.stack, 1)
         fb_card, fb = make_card("Feedback")
         self.feedback = QPlainTextEdit()
         self.feedback.setReadOnly(True)
@@ -312,6 +330,11 @@ class MainWindow(QMainWindow):
         self._set_pill(self.tabla_pill, self.tabla.running,
                        f"Tabla {int(self.tabla.bpm)} bpm" if self.tabla.running else "Tabla off")
         self.listen_btn.setText("Stop free play" if self.mic.running else "Free play")
+
+    def _show_view(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+        for i, btn in enumerate(self.view_btns):
+            btn.setChecked(i == index)
 
     def _on_bpm(self, bpm: int) -> None:
         self.bpm_label.setText(str(bpm))
@@ -550,6 +573,7 @@ class MainWindow(QMainWindow):
                 self._finish_session()
 
     def _tick(self) -> None:
+        self._tick_ring()
         self.tuner.tick()
         self.fingering.tick()
         s = self.session
@@ -577,6 +601,20 @@ class MainWindow(QMainWindow):
         else:
             self.highway.set_hold(None)
         self.highway.tick()
+
+    def _tick_ring(self) -> None:
+        """Light the beat that is being HEARD (same latency correction as scoring)."""
+        beat = self._heard_beat() if self.tabla.running else None
+        msg, s = "", self.session
+        if s is not None and beat is not None:
+            idx = s.current_slot(beat)
+            if beat < s.first_beat:
+                msg = "Get ready"
+            elif idx is not None and s.slots[idx].semitone is not None:
+                msg = "Play " + display_name(s.slots[idx].label)
+            else:
+                msg = "Rest: breathe"
+        self.ring.set_state(self.tabla.taal_name, beat, msg)
 
     # --------------------------------------------------------------- close
     def closeEvent(self, event) -> None:                         # noqa: N802

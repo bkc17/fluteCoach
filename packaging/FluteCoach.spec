@@ -14,7 +14,7 @@ a = Analysis(
     ["../main.py"],
     pathex=[".."],
     binaries=[],
-    datas=[],
+    datas=[("../flute_coach/tabla/samples", "flute_coach/tabla/samples")],
     hiddenimports=[],
     hookspath=[],
     runtime_hooks=[],

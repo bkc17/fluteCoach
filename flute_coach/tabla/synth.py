@@ -1,12 +1,13 @@
-"""Synthesised tabla bols (so the app works with no sample files) and taals.
+"""Tabla bols (from real recordings) and taals.
 
-The sounds are approximations built from decaying harmonic partials (dayan,
-the treble drum) and a pitch-bending sine (bayan, the bass drum). They are
-fully deterministic (fixed noise seed).
+The strokes are public-domain recordings in the samples/ folder.
 """
 from __future__ import annotations
 
+import wave
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from typing import Dict, Tuple
 
 import numpy as np
@@ -45,99 +46,67 @@ TAALS: Dict[str, Taal] = {
 DEFAULT_TAAL = "Teental (16 beats)"
 
 
-def fold_tonic(hz: float) -> float:
-    """Bring the tonic into a comfortable range for the dayan (110-220 Hz)."""
-    f = float(hz)
-    while f > 220.0:
+SAMPLES = Path(__file__).parent / "samples"
+# Pitch of the recorded treble drum (dayan): its harmonics sit at 2x, 3x, 4x this.
+DAYAN_HZ = 279.5
+_PITCHED = {"na", "tin", "tas", "tun"}                 # retuned to the player's Sa
+_LEVEL = {"na": 0.42, "tin": 0.42, "tas": 0.40, "tun": 0.42, "te": 0.36, "re": 0.36,
+          "ge": 0.50, "ke": 0.28}
+# bol -> the recorded strokes played together
+_BOLS = {
+    "na": ("na",), "ta": ("na",), "tin": ("tin",), "tun": ("tun",),
+    "te": ("te",), "ti": ("te",), "re": ("re",), "ge": ("ge",), "ke": ("ke",),
+    "dha": ("na", "ge"), "dhin": ("tin", "ge"), "dhi": ("tas", "ge"),
+}
+
+
+@lru_cache(maxsize=None)
+def _load(name: str) -> Tuple[np.ndarray, int]:
+    with wave.open(str(SAMPLES / f"{name}.wav"), "rb") as f:
+        sr = f.getframerate()
+        data = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2")
+    return data.astype(np.float64) / 32768.0, sr
+
+
+def dayan_target(tonic_hz: float) -> float:
+    """Sa moved by octaves to within half an octave of the recorded drum."""
+    f = float(tonic_hz)
+    while f > DAYAN_HZ * 2 ** 0.5:
         f /= 2.0
-    while f < 110.0:
+    while f < DAYAN_HZ / 2 ** 0.5:
         f *= 2.0
     return f
 
 
 class BolBank:
+    """Tabla bols made from recordings of a real tabla (see samples/CREDITS.txt)."""
+
     def __init__(self, sample_rate: float, tonic_hz: float):
         self.sr = float(sample_rate)
-        self.f0 = fold_tonic(tonic_hz)
+        self.f0 = dayan_target(tonic_hz)
         self._cache: Dict[str, np.ndarray] = {}
 
-    # ----- helpers -----
-    def _t(self, dur: float) -> np.ndarray:
-        return np.arange(int(dur * self.sr)) / self.sr
+    def _stroke(self, name: str) -> np.ndarray:
+        x, sr = _load(name)
+        speed = self.f0 / DAYAN_HZ if name in _PITCHED else 1.0
+        step = speed * sr / self.sr
+        pos = np.arange(0.0, x.size - 1, step)
+        y = np.interp(pos, np.arange(x.size), x)
+        return y * _LEVEL[name]
 
-    def _noise(self, n: int, seed: int) -> np.ndarray:
-        return np.random.default_rng(seed).standard_normal(n)
-
-    def _finish(self, x: np.ndarray, peak: float) -> np.ndarray:
-        fade = max(1, int(0.004 * self.sr))
-        x = x.copy()
-        x[-fade:] *= np.linspace(1.0, 0.0, fade)
-        m = float(np.max(np.abs(x)))
-        return (x * (peak / m)).astype(np.float64) if m > 0 else x
-
-    def _dayan(self, tau: float, dur: float, partials, seed: int) -> np.ndarray:
-        t = self._t(dur)
-        sig = np.zeros_like(t)
-        for k, a in enumerate(partials, start=1):
-            sig += a * np.sin(2 * np.pi * self.f0 * k * t) * np.exp(-t / (tau / (1 + 0.35 * (k - 1))))
-        sig *= 1.0 - np.exp(-t / 0.0006)
-        click = self._noise(t.size, seed) * np.exp(-t / 0.003) * 0.25
-        return self._finish(sig + click, 0.45)
-
-    def _ge(self) -> np.ndarray:
-        fb = self.f0 / 2.0
-        while fb < 70.0:
-            fb *= 2.0
-        t = self._t(0.55)
-        inst = fb * (1.0 + 0.45 * np.exp(-t / 0.05))
-        phase = 2 * np.pi * np.cumsum(inst) / self.sr
-        sig = np.sin(phase) * np.exp(-t / 0.18) * (1.0 - np.exp(-t / 0.001))
-        return self._finish(sig, 0.55)
-
-    def _ke(self) -> np.ndarray:
-        t = self._t(0.06)
-        n = self._noise(t.size, 7)
-        kernel = np.ones(8) / 8.0
-        n = np.convolve(n, kernel, mode="same")
-        return self._finish(n * np.exp(-t / 0.012), 0.3)
-
-    @staticmethod
-    def _mix(*parts: np.ndarray) -> np.ndarray:
-        n = max(p.size for p in parts)
-        out = np.zeros(n)
-        for p in parts:
-            out[: p.size] += p
-        return out
-
-    # ----- public -----
     def get(self, bol: str) -> np.ndarray:
         if bol in self._cache:
             return self._cache[bol]
-        if bol == "na" or bol == "ta":
-            w = self._dayan(0.07, 0.25, (1.0, 0.5, 0.35, 0.2, 0.12), 1)
-        elif bol == "ti":
-            w = self._dayan(0.04, 0.15, (1.0, 0.45, 0.3, 0.15), 2)
-        elif bol == "tin":
-            w = self._dayan(0.25, 0.7, (1.0, 0.55, 0.3, 0.15), 3)
-        elif bol == "tun":
-            w = self._dayan(0.40, 0.9, (1.0, 0.25), 4)
-        elif bol == "ge":
-            w = self._ge()
-        elif bol == "ke":
-            w = self._ke()
-        elif bol == "tita":
-            ti, ta = self.get("ti"), self.get("ta")
-            gap = np.zeros(int(0.09 * self.sr))
-            w = self._mix(ti, np.concatenate((gap, ta)))
-        elif bol == "dha":
-            w = self._mix(self.get("na"), self.get("ge"))
-        elif bol == "dhin":
-            w = self._mix(self.get("tin"), self.get("ge"))
-        elif bol == "dhi":
-            w = self._mix(self._dayan(0.12, 0.35, (1.0, 0.5, 0.25), 5), self.get("ge"))
+        if bol == "tita":                      # preview; render_cycle places the halves by tempo
+            gap = np.zeros(int(0.12 * self.sr))
+            parts = [self.get("te"), np.concatenate((gap, self.get("re")))]
+        elif bol in _BOLS:
+            parts = [self._stroke(n) for n in _BOLS[bol]]
         else:
             raise ValueError(f"unknown bol {bol!r}")
-        w = np.asarray(w, dtype=np.float64)
+        w = np.zeros(max(p.size for p in parts))
+        for p in parts:
+            w[: p.size] += p
         self._cache[bol] = w
         return w
 
@@ -165,6 +134,10 @@ def render_cycle(taal: Taal, bank: BolBank, bpm: float) -> np.ndarray:
         if bol == "-":
             continue
         gain = 1.25 if i == 0 else 1.0          # accent the sam
+        if bol == "tita":                       # two even strokes, half a beat each
+            _add_wrapped(out, bank.get("te") * gain, int(round(i * spb)))
+            _add_wrapped(out, bank.get("re") * gain, int(round((i + 0.5) * spb)))
+            continue
         _add_wrapped(out, bank.get(bol) * gain, int(round(i * spb)))
     peak = float(np.max(np.abs(out)))
     if peak > 0.9:
